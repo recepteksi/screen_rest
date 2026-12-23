@@ -7,22 +7,19 @@ import 'platform.dart';
 /// Android: everything happens on the native side, which also works while the
 /// app is not running.
 final class AndroidScreenRest extends ScreenRestPlatform {
-  /// Hears the native side's events.
-  AndroidScreenRest() {
-    _channel.setMethodCallHandler((MethodCall c) async {
-      for (final RestEvent e in RestEvent.values) {
-        if (e.name == c.method) _events.add(e);
-      }
-    });
-  }
-
-  /// Called by Flutter.
+  /// Called by Flutter before `main`, when no channel can be used yet.
   static void registerWith() =>
       ScreenRestPlatform.instance = AndroidScreenRest();
 
   static const MethodChannel _channel = MethodChannel('screen_rest');
-  final StreamController<RestEvent> _events =
-      StreamController<RestEvent>.broadcast();
+  late final StreamController<RestEvent> _events =
+      StreamController<RestEvent>.broadcast(onListen: _hear);
+
+  void _hear() => _channel.setMethodCallHandler((MethodCall c) async {
+        for (final RestEvent e in RestEvent.values) {
+          if (e.name == c.method) _events.add(e);
+        }
+      });
 
   @override
   Stream<RestEvent> get events => _events.stream;
