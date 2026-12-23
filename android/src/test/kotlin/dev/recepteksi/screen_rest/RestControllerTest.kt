@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.PowerManager
+import android.provider.Settings
 import android.view.WindowManager
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -30,9 +31,9 @@ import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowPowerManager
 import java.util.concurrent.TimeUnit
 
-/** Android 7 (oldest supported), 9, 11 and 14, on the computer. */
+/** Android 7 (oldest supported), 9, 11, 14 and 15, on the computer. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 28, 30, 34], application = Application::class)
+@Config(sdk = [24, 28, 30, 34, 35], application = Application::class)
 class RestControllerTest {
     private val app: Application get() = RuntimeEnvironment.getApplication()
     private val alarms get() = shadowOf(app.getSystemService(AlarmManager::class.java))
@@ -91,6 +92,50 @@ class RestControllerTest {
         pass(9_000)
         assertFalse(switchedOff())
         assertEquals(0f, board.window.attributes.screenBrightness)
+    }
+
+    private fun screensaver(on: Boolean) {
+        val value = if (on) 1 else 0
+        Settings.Secure.putInt(app.contentResolver, "screensaver_enabled", value)
+        Settings.Secure.putInt(app.contentResolver, "screensaver_activate_on_sleep", value)
+    }
+
+    // Seen on an Android 16 TV, 2026-12-23: its photos came over the dark picture and ended the rest.
+    @Test
+    fun `where the screen cannot be switched off no screensaver lights it up`() {
+        app.getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(admin)
+        screensaver(true)
+        rest()
+        assertTrue("held on, so no screensaver starts", keepsOn())
+        assertEquals(0f, board.window.attributes.screenBrightness)
+    }
+
+    @Test
+    fun `a screen the rest held on is let go after it`() {
+        app.getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(admin)
+        board.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        screensaver(true)
+        rest()
+        assertTrue(keepsOn())
+        RestController.awake(board)
+        assertFalse("as it was before the rest", keepsOn())
+    }
+
+    @Test
+    fun `without a screensaver the TV may go to sleep by itself`() {
+        app.getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(admin)
+        screensaver(false)
+        rest()
+        assertFalse(keepsOn())
+    }
+
+    @Test
+    fun `a screensaver does not matter where the screen is switched off`() {
+        screensaver(true)
+        rest()
+        assertFalse(keepsOn())
+        pass(9_000)
+        assertTrue(switchedOff())
     }
 
     @Test

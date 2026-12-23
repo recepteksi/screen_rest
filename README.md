@@ -79,11 +79,15 @@ Switching the screen off makes the app a *device administrator* with one power, 
 The user allows it on Android's own page, and the app cannot be uninstalled until it is given back:
 call `ScreenRest.releaseScreenOff()` when the user turns the rest off for good.
 
+Some TVs have no device administrators (Google's Android 16 TV image is one): `support().screenOff`
+is `no`. The rest is then a dark picture, held there if the TV would start its screensaver, else the
+TV's own screen timeout switches it off. The wake works in every case.
+
 The wake is an alarm clock where exact alarms are allowed, else an inexact alarm that Doze lets
 through, and always a timer too, for TVs that drop alarms. It survives a restart of the device.
 
 ## Tested
-The Android side by unit tests on Android 7, 9, 11 and 14 (Robolectric), macOS and web by running the
+The Android side by unit tests on Android 7, 9, 11, 14 and 15 (Robolectric), macOS and web by running the
 example. iOS builds; Windows and Linux are tested only with stand-ins for the system's commands, not
 yet on real machines.
 

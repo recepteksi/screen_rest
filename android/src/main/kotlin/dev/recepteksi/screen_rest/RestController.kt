@@ -47,6 +47,8 @@ internal object RestController {
     private var timer: Runnable? = null
     private var cpu: PowerManager.WakeLock? = null
     private var heldScreen = false
+    /** The rest itself holds the screen on, dark ([Screensaver]). */
+    private var holds = false
     /** The picture was darkened and not brought back yet. */
     private var dark = false
 
@@ -60,7 +62,9 @@ internal object RestController {
         val at = System.currentTimeMillis() + ms
         val keepOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         if (!resting(app)) heldScreen = a.window.attributes.flags and keepOn != 0
-        a.window.clearFlags(keepOn)
+        // A screen that cannot be switched off must not show a screensaver instead.
+        holds = !ScreenOffAdmin.active(app) && Screensaver.starts(app)
+        if (holds) a.window.addFlags(keepOn) else a.window.clearFlags(keepOn)
         brightness(a, WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF)
         dark = true
         prefs(app).edit().putBoolean(KEY_RESTING, true).putLong(KEY_WAKE_AT, at).apply()
@@ -191,8 +195,10 @@ internal object RestController {
     /** The app is in front again after [wake] or [awake]. */
     fun bright(a: Activity) {
         brightness(a, WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
-        if (heldScreen) a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val keepOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (heldScreen) a.window.addFlags(keepOn) else if (holds) a.window.clearFlags(keepOn)
         heldScreen = false
+        holds = false
         dark = false
         dismissKeyguard(a)
     }
