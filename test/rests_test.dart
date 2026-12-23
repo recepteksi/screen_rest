@@ -35,6 +35,40 @@ final class _Power extends WindowsPower {
   void hold(bool on) => calls.add(on ? 'hold' : 'release');
 }
 
+/// A system that needs a moment for everything.
+final class _Slow extends TimedScreenRest {
+  final Completer<void> lighting = Completer<void>();
+  bool held = false;
+  bool lit = true;
+
+  Future<void> _moment() => Future<void>.delayed(_off);
+
+  @override
+  Future<void> screenOff() async {
+    await _moment();
+    lit = false;
+  }
+
+  @override
+  Future<void> screenOn() async {
+    if (!lighting.isCompleted) lighting.complete();
+    await _moment();
+    lit = true;
+  }
+
+  @override
+  Future<void> holdSystem() async {
+    await _moment();
+    held = true;
+  }
+
+  @override
+  Future<void> releaseSystem() async {
+    await _moment();
+    held = false;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late List<String> ran;
@@ -151,7 +185,8 @@ void main() {
 
     test('X11: power saving is enabled for the rest only', () async {
       final LinuxScreenRest l = linux(<String, String>{'DISPLAY': ':0'});
-      expect((await l.support()).screenOff, RestAbility.yes);
+      final RestSupport s = await l.support();
+      expect((s.screenOff, s.exactWake), (RestAbility.yes, true));
       final Future<RestEvent> event = l.events.first;
       await l.rest(_rest, _off);
       await event;
@@ -255,6 +290,12 @@ void main() {
     expect(() => ScreenRest.rest(Duration.zero), throwsArgumentError);
     expect(
         () => ScreenRest.rest(const Duration(seconds: 3)), throwsArgumentError);
+    expect(
+        () => ScreenRest.rest(const Duration(seconds: 5)), throwsArgumentError);
+    expect(
+        () => ScreenRest.rest(Duration.zero, screenOffAfter: -_off),
+        throwsA(isA<ArgumentError>()
+            .having((ArgumentError e) => e.name, 'name', 'duration')));
   });
 
   test('Android: touching, cancelling and the pages reach the system',
@@ -311,7 +352,9 @@ void main() {
       MacosScreenRest(run: run, hold: hold),
       WindowsScreenRest(power: _Power()),
     ]) {
-      expect((await p.support()).screenOff, RestAbility.yes);
+      final RestSupport s = await p.support();
+      expect((s.screenOff, s.wake, s.exactWake),
+          (RestAbility.yes, RestAbility.yes, true));
     }
   });
 
@@ -379,5 +422,141 @@ void main() {
     final Future<bool> Function(String) has = LinuxScreenRest().has;
     expect(await has('sh'), isTrue);
     expect(await has('no-such-tool'), isFalse);
+  });
+
+  // Starting takes a moment (a program is started that keeps the computer
+  // awake). What was asked in that moment was lost: the screen went off after
+  // a cancel, with no wake to bring it back (2026-12-23).
+  group('asked while a rest is still starting', () {
+    late List<_Process> holders;
+
+    MacosScreenRest slow() => MacosScreenRest(
+          run: run,
+          hold: (String p, List<String> a) async {
+            await Future<void>.delayed(_off);
+            if (a.contains('-u')) return _Process();
+            holders.add(_Process());
+            return holders.last;
+          },
+        );
+
+    setUp(() => holders = <_Process>[]);
+
+    test('a cancel ends it: never dark, and the computer may sleep', () async {
+      final MacosScreenRest m = slow();
+      final List<RestEvent> events = <RestEvent>[];
+      m.events.listen(events.add);
+      unawaited(m.rest(_rest, _off));
+      await m.cancel();
+      await Future<void>.delayed(_rest * 2);
+      expect(ran, isEmpty, reason: 'the screen stays on');
+      expect(events, isEmpty);
+      expect(holders.every((_Process p) => p.killed), isTrue);
+    });
+
+    test('a touch keeps the screen on, and the wake still comes', () async {
+      final MacosScreenRest m = slow();
+      final Future<List<RestEvent>> events = m.events.take(2).toList();
+      unawaited(m.rest(_rest, _off));
+      await m.interrupt();
+      expect(await events, <RestEvent>[RestEvent.interrupted, RestEvent.woke]);
+      expect(ran, isEmpty, reason: 'the screen stays on');
+    });
+
+    test('a second rest replaces it whole', () async {
+      final MacosScreenRest m = slow();
+      final List<RestEvent> events = <RestEvent>[];
+      m.events.listen(events.add);
+      unawaited(m.rest(_rest * 20, _rest));
+      await m.rest(_rest * 20, _rest);
+      await m.cancel();
+      await Future<void>.delayed(_rest * 3);
+      expect(ran, isEmpty, reason: 'nothing is left of either');
+      expect(events, isEmpty);
+      expect(holders.every((_Process p) => p.killed), isTrue);
+    });
+
+    test('a touch while the screen is going off leaves it on', () async {
+      final List<String> order = <String>[];
+      final MacosScreenRest m = MacosScreenRest(
+        run: (String p, List<String> a) async {
+          await Future<void>.delayed(_off);
+          order.add('off');
+          return ProcessResult(1, 0, '', '');
+        },
+        hold: (String p, List<String> a) async {
+          if (a.contains('-u')) order.add('on');
+          return _Process();
+        },
+      );
+      await m.rest(_rest * 20, Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      await m.interrupt();
+      await m.cancel();
+      expect(order, <String>['off', 'on']);
+    });
+
+    test('a new rest while the wake is still lighting the screen', () async {
+      final _Slow s = _Slow();
+      await s.rest(_off, Duration.zero);
+      await s.lighting.future;
+      await s.rest(_rest * 20, _rest);
+      expect(s.held, isTrue, reason: 'the wake let go of the new rest');
+      await s.cancel();
+      expect(s.held, isFalse);
+    });
+  });
+
+  test('a touch without a rest, or after one, is told to nobody', () async {
+    final _Power power = _Power();
+    final WindowsScreenRest w = WindowsScreenRest(power: power);
+    final List<RestEvent> events = <RestEvent>[];
+    w.events.listen(events.add);
+    await w.interrupt();
+    await w.rest(_rest, _off);
+    await w.cancel();
+    await w.interrupt();
+    await w.rest(_off, Duration.zero);
+    await Future<void>.delayed(_rest);
+    await w.interrupt();
+    expect(events, <RestEvent>[RestEvent.woke]);
+  });
+
+  test('when Dart hears of the end, everything is done', () async {
+    final _Slow s = _Slow();
+    final Future<void> woke = s.events.first.then((RestEvent _) {
+      expect((s.lit, s.held), (true, false));
+    });
+    await s.rest(_off, Duration.zero);
+    await woke;
+    await s.rest(_rest, Duration.zero);
+    s.lit = false;
+    await s.cancel();
+    expect((s.lit, s.held), (true, false));
+  });
+
+  test('X11: power saving that was on stays on', () async {
+    final LinuxScreenRest l = LinuxScreenRest(
+      run: (String p, List<String> a) async {
+        ran.add('$p ${a.join(' ')}');
+        return ProcessResult(1, 0, 'DPMS is Enabled', '');
+      },
+      hold: hold,
+      environment: <String, String>{'DISPLAY': ':0'},
+    );
+    await l.screenOn();
+    await l.screenOff();
+    await l.screenOn();
+    expect(ran.where((String r) => r.endsWith('dpms')), isEmpty);
+  });
+
+  test('X11: disabled by the user later, it is left alone', () async {
+    final LinuxScreenRest l = LinuxScreenRest(
+        run: run, hold: hold, environment: <String, String>{'DISPLAY': ':0'});
+    await l.screenOff();
+    await l.screenOn();
+    ran.clear();
+    await l.screenOn();
+    expect(ran, isNot(contains('xset -dpms')));
   });
 }

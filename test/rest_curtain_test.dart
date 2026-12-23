@@ -27,7 +27,8 @@ void main() {
     await t.pumpWidget(app(resting: false));
     expect(find.text('Back at 05:12'), findsNothing);
     await t.tapAt(const Offset(50, 50));
-    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(await t.sendKeyEvent(LogicalKeyboardKey.enter), isFalse,
+        reason: 'the app gets its keys');
     expect((used, taps), (0, 1));
   });
 
@@ -49,5 +50,14 @@ void main() {
     await t.pumpWidget(app(resting: true));
     await t.pumpWidget(app(resting: false));
     expect(t.element(find.text('board')), same(before));
+  });
+
+  testWidgets('animations stand still under it, and go on after it',
+      (WidgetTester t) async {
+    for (final bool resting in <bool>[false, true, false]) {
+      await t.pumpWidget(app(resting: resting));
+      final BuildContext c = t.element(find.text('board', skipOffstage: false));
+      expect(TickerMode.valuesOf(c).enabled, !resting);
+    }
   });
 }

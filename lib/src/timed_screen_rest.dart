@@ -48,28 +48,40 @@ class TimedScreenRest extends ScreenRestPlatform {
   @protected
   Future<void> releaseSystem() async {}
 
-  @override
-  Future<void> rest(Duration duration, Duration screenOffAfter) async {
-    await cancel();
-    _resting = true;
-    _until = now().add(duration);
-    await holdSystem();
-    _off = Timer(screenOffAfter, () => unawaited(_quietly(screenOff)));
-    _arm();
-  }
+  Future<void> _last = Future<void>.value();
 
-  void _arm() {
-    final DateTime? until = _until;
-    if (until == null) return;
+  /// One thing at a time, in the order it was asked for. Starting a rest or
+  /// switching a screen takes a moment, and a cancel or a touch in it was lost:
+  /// the screen went off afterwards, with nothing left to bring it back.
+  Future<void> _inTurn(Future<void> Function() work) =>
+      _last = _last.then((_) => work());
+
+  @override
+  Future<void> rest(Duration duration, Duration screenOffAfter) =>
+      _inTurn(() async {
+        await _end();
+        _resting = true;
+        final DateTime until = _until = now().add(duration);
+        await _quietly(holdSystem);
+        _off = Timer(screenOffAfter, () {
+          unawaited(_inTurn(() async {
+            if (_resting && _until == until) await _quietly(screenOff);
+          }));
+        });
+        _arm(until);
+      });
+
+  void _arm(DateTime until) {
     final Duration left = until.difference(now());
     if (left <= Duration.zero) {
-      unawaited(_wakeUp());
+      unawaited(_inTurn(() => _wakeUp(until)));
     } else {
-      _wake = Timer(left < _look ? left : _look, _arm);
+      _wake = Timer(left < _look ? left : _look, () => _arm(until));
     }
   }
 
-  Future<void> _wakeUp() async {
+  Future<void> _wakeUp(DateTime until) async {
+    if (_until != until) return; // Ended or replaced just before.
     _stop();
     _resting = false;
     await _quietly(screenOn);
@@ -84,16 +96,18 @@ class TimedScreenRest extends ScreenRestPlatform {
   }
 
   @override
-  Future<void> interrupt() async {
-    _off?.cancel();
-    if (!_resting) return;
-    _resting = false;
-    await _quietly(screenOn);
-    _events.add(RestEvent.interrupted);
-  }
+  Future<void> interrupt() => _inTurn(() async {
+        _off?.cancel();
+        if (!_resting) return;
+        _resting = false;
+        await _quietly(screenOn);
+        _events.add(RestEvent.interrupted);
+      });
 
   @override
-  Future<void> cancel() async {
+  Future<void> cancel() => _inTurn(_end);
+
+  Future<void> _end() async {
     if (_until == null) return;
     _stop();
     final bool dark = _resting;
