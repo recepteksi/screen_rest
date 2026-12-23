@@ -291,4 +291,24 @@ class ScreenRestPluginTest {
         assertTrue("$said", said.count { "opening the app" in it } == 3)
         if (RuntimeEnvironment.getApiLevel() >= 26) assertTrue("$said", said.any { "anchor" in it })
     }
+
+    @Test
+    fun `back from another app, a rest switches the screen off as ever`() {
+        allow()
+        attach()
+        screen.pause().stop()
+        screen.restart().start().resume()
+        dart.call("rest", rest)
+        pass(6_000)
+        assertTrue(off())
+        assertTrue("nobody came", dart.told.isEmpty())
+    }
+
+    @Test
+    fun `a screensaver nobody can ask about is expected to come`() {
+        val silent = object : ContextWrapper(app) {
+            override fun getContentResolver(): android.content.ContentResolver = throw SecurityException("no")
+        }
+        assertTrue(Screensaver.starts(silent))
+    }
 }
