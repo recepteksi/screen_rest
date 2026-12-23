@@ -1,5 +1,10 @@
 package dev.recepteksi.screen_rest
 
+import org.mockito.Mockito.`when`
+import org.mockito.Mockito.verify
+import org.mockito.Mockito.times
+import org.mockito.Mockito.mock
+import android.content.Context
 import android.app.Activity
 import android.app.AlarmManager
 import android.app.Application
@@ -268,5 +273,69 @@ class RestControllerTest {
         assertTrue(events.isEmpty())
         RestController.awake(board)
         assertTrue("still remembers that the screen was held on", keepsOn())
+    }
+
+    @Test
+    fun `a device without power past the end of the rest starts as usual`() {
+        rest()
+        app.getSharedPreferences("screen_rest", Context.MODE_PRIVATE).edit().putLong("wakeAt", 1L).commit()
+        RestoreReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+        assertFalse(RestController.resting(app))
+        RestController.wake(app)
+        assertNull(opened())
+    }
+
+    @Test
+    fun `a screen that stays off is lit again, one that came on is not`() {
+        for (cameOn in listOf(false, true)) {
+            screen(true)
+            rest()
+            pass(9_000)
+            screen(false)
+            RestController.wake(app)
+            screen(cameOn)
+            for (retry in 1..2) {
+                ShadowPowerManager.clearWakeLocks()
+                pass(3_100)
+                assertEquals("try $retry", !cameOn, ShadowPowerManager.getLatestWakeLock() != null)
+            }
+            pass(20_000)
+        }
+    }
+
+    @Test
+    fun `without a Dart side listening the rest ends all the same`() {
+        RestController.onEvent = null
+        rest()
+        RestController.awake(board)
+        assertEquals(-1f, board.window.attributes.screenBrightness)
+        rest()
+        pass(9_000)
+        screen(false)
+        RestController.wake(app)
+        assertNotNull(opened())
+    }
+
+    /** A board whose lock screen the test chooses. */
+    class Locked : Activity() {
+        val keyguard: KeyguardManager = mock(KeyguardManager::class.java)
+
+        override fun getSystemService(name: String): Any? =
+            if (name == KEYGUARD_SERVICE) keyguard else super.getSystemService(name)
+    }
+
+    @Test
+    @Config(sdk = [28, 30, 34, 36])
+    fun `a lock screen without a PIN goes, one with a PIN is left alone`() {
+        for ((locked, secure, times) in listOf(
+            Triple(true, false, 1), Triple(true, true, 0), Triple(false, false, 0),
+        )) {
+            val a = Robolectric.buildActivity(Locked::class.java).setup().get()
+            `when`(a.keyguard.isKeyguardLocked).thenReturn(locked)
+            `when`(a.keyguard.isDeviceSecure).thenReturn(secure)
+            RestController.bright(a)
+            verify(a.keyguard, times(times)).requestDismissKeyguard(a, null)
+        }
     }
 }
