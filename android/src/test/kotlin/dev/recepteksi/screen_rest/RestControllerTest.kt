@@ -33,7 +33,7 @@ import java.util.concurrent.TimeUnit
 
 /** Android 7 (oldest supported), 9, 11, 14 and 15, on the computer. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 28, 30, 34, 35], application = Application::class)
+@Config(sdk = [24, 28, 30, 34, 35, 36], application = Application::class)
 class RestControllerTest {
     private val app: Application get() = RuntimeEnvironment.getApplication()
     private val alarms get() = shadowOf(app.getSystemService(AlarmManager::class.java))

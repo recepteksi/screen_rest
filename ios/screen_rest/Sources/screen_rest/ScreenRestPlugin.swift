@@ -1,9 +1,18 @@
 import Flutter
 import UIKit
 
+/// What a rest needs of a screen.
+protocol Backlight: AnyObject {
+  var brightness: CGFloat { get set }
+}
+
+extension UIScreen: Backlight {}
+
 /// iOS lets no app switch the screen off: the backlight goes to its lowest and
 /// the device is kept from locking until the rest is over.
 public class ScreenRestPlugin: NSObject, FlutterPlugin {
+  /// The backlight; replaced in tests, because a simulator has none.
+  var screen: Backlight = UIScreen.main
   private var before: (brightness: CGFloat, idleTimerDisabled: Bool)?
 
   public static func register(with registrar: FlutterPluginRegistrar) {
@@ -31,16 +40,16 @@ public class ScreenRestPlugin: NSObject, FlutterPlugin {
 
   private func dim() {
     if before == nil {
-      before = (UIScreen.main.brightness, UIApplication.shared.isIdleTimerDisabled)
+      before = (screen.brightness, UIApplication.shared.isIdleTimerDisabled)
     }
     UIApplication.shared.isIdleTimerDisabled = true
-    UIScreen.main.brightness = 0
+    screen.brightness = 0
   }
 
   @objc private func undim() {
     guard let was = before else { return }
     before = nil
-    UIScreen.main.brightness = was.brightness
+    screen.brightness = was.brightness
     UIApplication.shared.isIdleTimerDisabled = was.idleTimerDisabled
   }
 }

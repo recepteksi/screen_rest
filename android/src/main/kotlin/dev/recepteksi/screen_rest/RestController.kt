@@ -82,54 +82,48 @@ internal object RestController {
     }
 
     fun exact(c: Context): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-        c.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
+        c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
     // Checked by [exact]; the permission is the app's to declare.
     @SuppressLint("MissingPermission")
     private fun schedule(c: Context, at: Long) {
-        val am = c.getSystemService(AlarmManager::class.java) ?: return
+        val am = c.getSystemService(AlarmManager::class.java)
         cancelAlarms(c)
-        try {
-            if (exact(c)) {
-                val show = Launcher.intent(c)?.let {
-                    PendingIntent.getActivity(
-                        c, SHOW_REQUEST, it,
-                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                    )
-                }
-                am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), alarm(c, REQUEST))
-                return
+        val clock = exact(c) && attempt("an exact alarm", false) {
+            val show = Launcher.intent(c)?.let {
+                PendingIntent.getActivity(
+                    c, SHOW_REQUEST, it,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
             }
-        } catch (_: Exception) {
-            // Refused after all: the inexact ones below.
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(at, show), alarm(c, REQUEST))
+            true
         }
-        try {
+        if (clock) return
+        // Refused too, the timer is left.
+        attempt("an inexact alarm", Unit) {
             am.setWindow(AlarmManager.RTC_WAKEUP, at, WINDOW_MS, alarm(c, REQUEST))
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarm(c, IDLE_REQUEST))
-        } catch (_: Exception) {
-            // The timer is left.
         }
     }
 
     private fun startTimer(c: Context, wait: Long) {
         stopTimer()
-        try {
-            cpu = c.getSystemService(PowerManager::class.java)
-                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "screen_rest:rest")
-                ?.apply {
+        cpu = attempt("holding the CPU awake", null) {
+            c.getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "screen_rest:rest")
+                .apply {
                     setReferenceCounted(false)
                     acquire(wait + LIGHT_FOR_MS)
                 }
-        } catch (_: Exception) {}
+        }
         timer = Runnable { wake(c) }.also { main.postDelayed(it, wait) }
     }
 
     private fun stopTimer() {
         timer?.let { main.removeCallbacks(it) }
         timer = null
-        try {
-            cpu?.let { if (it.isHeld) it.release() }
-        } catch (_: Exception) {}
+        attempt("letting the CPU sleep", Unit) { cpu?.let { if (it.isHeld) it.release() } }
         cpu = null
     }
 
@@ -142,10 +136,10 @@ internal object RestController {
         forget(app)
         cancelOff()
         val pm = app.getSystemService(PowerManager::class.java)
-        if (pm?.isInteractive == true && !was) return
+        if (pm.isInteractive && !was) return
         light(app)
         for (delay in RETRIES_MS) {
-            main.postDelayed({ if (pm?.isInteractive == false) light(app) }, delay)
+            main.postDelayed({ if (!pm.isInteractive) light(app) }, delay)
         }
         Launcher.open(app)
         onEvent?.invoke("woke")
@@ -171,7 +165,7 @@ internal object RestController {
     }
 
     private fun cancelAlarms(c: Context) {
-        c.getSystemService(AlarmManager::class.java)?.run {
+        c.getSystemService(AlarmManager::class.java).run {
             cancel(alarm(c, REQUEST))
             cancel(alarm(c, IDLE_REQUEST))
         }
@@ -213,7 +207,7 @@ internal object RestController {
 
     /** Another app came to the front while the screen is on: this device is in use. */
     fun left(a: Activity) {
-        if (a.getSystemService(PowerManager::class.java)?.isInteractive == true) awake(a)
+        if (a.getSystemService(PowerManager::class.java).isInteractive) awake(a)
     }
 
     /** For the launch intent of a wake. */
@@ -230,10 +224,10 @@ internal object RestController {
     /** A lock screen without a PIN goes away by itself; one with a PIN is left alone. */
     private fun dismissKeyguard(a: Activity) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        try {
-            val km = a.getSystemService(KeyguardManager::class.java) ?: return
+        attempt("dismissing the lock screen", Unit) {
+            val km = a.getSystemService(KeyguardManager::class.java)
             if (km.isKeyguardLocked && !km.isDeviceSecure) km.requestDismissKeyguard(a, null)
-        } catch (_: Exception) {}
+        }
     }
 
     private fun brightness(a: Activity, value: Float) {
@@ -242,16 +236,15 @@ internal object RestController {
 
     @Suppress("DEPRECATION")
     private fun light(c: Context) {
-        try {
+        // A firmware that refuses: the app still opens when the screen is switched on.
+        attempt("switching the screen on", Unit) {
             c.getSystemService(PowerManager::class.java)
-                ?.newWakeLock(
+                .newWakeLock(
                     PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or
                         PowerManager.ON_AFTER_RELEASE,
                     "screen_rest:wake",
                 )
-                ?.acquire(LIGHT_FOR_MS)
-        } catch (_: Exception) {
-            // A firmware that refuses: the app still opens when the screen is switched on.
+                .acquire(LIGHT_FOR_MS)
         }
     }
 

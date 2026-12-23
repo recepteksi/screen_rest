@@ -18,12 +18,12 @@ void main() {
     final StreamSubscription<RestEvent> s = ScreenRest.events.listen(heard.add);
     await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .handlePlatformMessage(
-          'screen_rest',
-          const StandardMethodCodec().encodeMethodCall(
-            const MethodCall('woke'),
-          ),
-          (_) {},
-        );
+      'screen_rest',
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('woke'),
+      ),
+      (_) {},
+    );
     expect(heard, <RestEvent>[RestEvent.woke]);
     await s.cancel();
   });

@@ -41,18 +41,15 @@ internal object Launcher {
         val anchor = addAnchor(c)
         for (delay in DELAYS_MS) {
             main.postDelayed({
-                try {
-                    c.startActivity(i)
-                } catch (_: Exception) {
-                    // Refused in the background: the permission is missing.
-                }
+                // Refused in the background when the permission is missing.
+                attempt("opening the app", Unit) { c.startActivity(i) }
             }, delay)
         }
         if (anchor != null) {
             main.postDelayed({
-                try {
+                attempt("removing the anchor", Unit) {
                     c.getSystemService(WindowManager::class.java).removeView(anchor)
-                } catch (_: Exception) {}
+                }
             }, DELAYS_MS.last() + ANCHOR_MS)
         }
     }
@@ -60,7 +57,7 @@ internal object Launcher {
     /** Android 15+ honours the permission only while the app has a window: one clear pixel. */
     private fun addAnchor(c: Context): View? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !Settings.canDrawOverlays(c)) return null
-        return try {
+        return attempt("adding the anchor", null) {
             View(c).also {
                 c.getSystemService(WindowManager::class.java).addView(
                     it,
@@ -73,8 +70,6 @@ internal object Launcher {
                     ).apply { gravity = Gravity.TOP or Gravity.START },
                 )
             }
-        } catch (_: Exception) {
-            null
         }
     }
 }

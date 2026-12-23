@@ -85,9 +85,10 @@ The wake is an alarm clock where exact alarms are allowed, else an inexact alarm
 through, and always a timer too, for TVs that drop alarms. It survives a restart of the device.
 
 ## Tested
-Android 7 to 17 on emulators (TV and TV-like): off and back on time, on Android 16 with a dark picture;
-and unit tests on Android 7, 9, 11, 14 and 15. macOS and web by running the example. iOS builds. Windows and
-Linux only with stand-ins for the system's commands, not yet on real machines.
+Every push runs all tests on Linux, Windows, macOS, a browser and Android 7 to 16 and an iPhone simulator, and fails when a line of
+Dart, Kotlin or Swift was not run. (Browser code cannot be measured; it has a test for each way through it.)
+Also by hand: TV emulators with Android 7 to 17 (off and back on time, on Android 16 with a dark picture), macOS and web.
+The commands that switch a real Linux or Windows screen, and an iPhone's backlight, are still to be seen on real devices.
 
 ## Example
 [`example/`](example) is a small app to run and copy from.

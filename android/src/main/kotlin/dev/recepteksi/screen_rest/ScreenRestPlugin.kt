@@ -116,10 +116,11 @@ class ScreenRestPlugin :
         if (Launcher.allowed(a)) return false
         // Some TVs have only the list of apps, not the page of one.
         for (uri in listOf(Uri.parse("package:${a.packageName}"), null)) {
-            try {
+            val opened = attempt("the page for \"display over other apps\"", false) {
                 a.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, uri))
-                return true
-            } catch (_: Exception) {}
+                true
+            }
+            if (opened) return true
         }
         return false
     }

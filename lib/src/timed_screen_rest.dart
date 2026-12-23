@@ -18,6 +18,10 @@ class TimedScreenRest extends ScreenRestPlatform {
   DateTime? _until;
   bool _resting = false;
 
+  /// The clock; replaced in tests.
+  @visibleForTesting
+  DateTime Function() now = DateTime.now;
+
   @override
   Stream<RestEvent> get events => _events.stream;
 
@@ -48,7 +52,7 @@ class TimedScreenRest extends ScreenRestPlatform {
   Future<void> rest(Duration duration, Duration screenOffAfter) async {
     await cancel();
     _resting = true;
-    _until = DateTime.now().add(duration);
+    _until = now().add(duration);
     await holdSystem();
     _off = Timer(screenOffAfter, () => unawaited(_quietly(screenOff)));
     _arm();
@@ -57,7 +61,7 @@ class TimedScreenRest extends ScreenRestPlatform {
   void _arm() {
     final DateTime? until = _until;
     if (until == null) return;
-    final Duration left = until.difference(DateTime.now());
+    final Duration left = until.difference(now());
     if (left <= Duration.zero) {
       unawaited(_wakeUp());
     } else {
@@ -84,7 +88,7 @@ class TimedScreenRest extends ScreenRestPlatform {
     _off?.cancel();
     if (!_resting) return;
     _resting = false;
-    await screenOn();
+    await _quietly(screenOn);
     _events.add(RestEvent.interrupted);
   }
 
@@ -94,12 +98,12 @@ class TimedScreenRest extends ScreenRestPlatform {
     _stop();
     final bool dark = _resting;
     _resting = false;
-    if (dark) await screenOn();
-    await releaseSystem();
+    if (dark) await _quietly(screenOn);
+    await _quietly(releaseSystem);
   }
 
-  // From a timer nobody can catch it: a system that refuses leaves the
-  // curtain, and the rest still ends on time.
+  // A system that refuses leaves the curtain. The rest still ends, says so and
+  // lets the system sleep again; the error is in the log.
   static Future<void> _quietly(Future<void> Function() work) async {
     try {
       await work();

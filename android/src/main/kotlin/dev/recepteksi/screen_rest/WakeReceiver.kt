@@ -14,11 +14,11 @@ import android.os.PowerManager
 class WakeReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val pending = goAsync()
-        try {
+        attempt("holding the CPU awake", Unit) {
             c.getSystemService(PowerManager::class.java)
-                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "screen_rest:alarm")
-                ?.acquire(HOLD_MS)
-        } catch (_: Exception) {}
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "screen_rest:alarm")
+                .acquire(HOLD_MS)
+        }
         RestController.wake(c)
         Handler(Looper.getMainLooper()).postDelayed({ pending?.finish() }, FINISH_MS)
     }

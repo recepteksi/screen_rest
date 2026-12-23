@@ -16,12 +16,10 @@ internal object Screensaver {
             on(c, "screensaver_activate_on_sleep", "config_dreamsActivatedOnSleepByDefault")
 
     /** The user's choice, else what the device was made with. */
-    private fun on(c: Context, setting: String, factory: String): Boolean = try {
+    private fun on(c: Context, setting: String, factory: String): Boolean = attempt("the screensaver", true) {
         val res = Resources.getSystem()
         val id = res.getIdentifier(factory, "bool", "android")
         val made = if (id != 0 && res.getBoolean(id)) 1 else 0
         Settings.Secure.getInt(c.contentResolver, setting, made) != 0
-    } catch (_: Exception) {
-        true
     }
 }

@@ -57,7 +57,8 @@ abstract class ProcessScreenRest extends TimedScreenRest {
   Future<bool> has(String program) async {
     try {
       return (await _run('which', <String>[program])).exitCode == 0;
-    } on ProcessException {
+    } on ProcessException catch (e) {
+      debugPrint('screen_rest: cannot look for $program: $e');
       return false;
     }
   }
@@ -68,8 +69,10 @@ abstract class ProcessScreenRest extends TimedScreenRest {
     if (c == null) return;
     try {
       _holder = await _hold(c.first, c.sublist(1));
-    } on ProcessException {
-      _holder = null; // The rest still works on a system that never sleeps.
+    } on ProcessException catch (e) {
+      // The rest still works on a system that never sleeps.
+      debugPrint('screen_rest: the system may sleep during the rest: $e');
+      _holder = null;
     }
   }
 

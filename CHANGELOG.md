@@ -1,3 +1,7 @@
+## 0.1.1
+- Windows, Linux and macOS: a screen that refuses to come on ends the rest all the same, and the computer may sleep again.
+- No error is hidden: what the system refuses is written to the log.
+
 ## 0.1.0
 - First version: Android, iOS, macOS, Windows, Linux and web.
 - A wake that cannot open the app no longer leaves the picture dark.

@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:screen_rest/screen_rest.dart';
@@ -7,6 +9,7 @@ import 'package:screen_rest/src/android_screen_rest.dart';
 import 'package:screen_rest/src/ios_screen_rest.dart';
 import 'package:screen_rest/src/linux_screen_rest.dart';
 import 'package:screen_rest/src/macos_screen_rest.dart';
+import 'package:screen_rest/src/timed_screen_rest.dart';
 import 'package:screen_rest/src/windows_screen_rest.dart';
 
 const Duration _off = Duration(milliseconds: 20);
@@ -79,6 +82,30 @@ void main() {
     final Future<RestEvent> event = m.events.first;
     await m.rest(_rest, _off);
     expect(await event, RestEvent.woke);
+  });
+
+  // The screen tool failed once: the curtain stayed closed because no event
+  // came, and the computer was never allowed to sleep again (2026-12-23).
+  test('a screen that refuses to come on ends the rest all the same', () async {
+    MacosScreenRest refusing() => MacosScreenRest(
+          run: run,
+          hold: (String p, List<String> a) async => a.contains('-u')
+              ? throw ProcessException(p, a, 'refused')
+              : holder,
+        );
+    final MacosScreenRest used = refusing();
+    final Future<RestEvent> event = used.events.first;
+    await used.rest(const Duration(minutes: 1), _off);
+    await used.interrupt();
+    expect(await event, RestEvent.interrupted);
+    await used.cancel();
+    expect(holder.killed, isTrue);
+
+    holder = _Process();
+    final MacosScreenRest cancelled = refusing();
+    await cancelled.rest(const Duration(minutes: 1), _off);
+    await cancelled.cancel();
+    expect(holder.killed, isTrue, reason: 'the system may sleep again');
   });
 
   test('used before the screen goes off: it stays on, the wake comes',
@@ -228,5 +255,129 @@ void main() {
     expect(() => ScreenRest.rest(Duration.zero), throwsArgumentError);
     expect(
         () => ScreenRest.rest(const Duration(seconds: 3)), throwsArgumentError);
+  });
+
+  test('Android: touching, cancelling and the pages reach the system',
+      () async {
+    const MethodChannel channel = MethodChannel('screen_rest');
+    final List<String> asked = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall c) async {
+      asked.add(c.method);
+      return null;
+    });
+    AndroidScreenRest.registerWith();
+    await ScreenRest.interrupt();
+    await ScreenRest.cancel();
+    await ScreenRest.releaseScreenOff();
+    expect(await ScreenRest.requestWake(), isFalse);
+    expect(await ScreenRest.requestScreenOff(explanation: ''), isFalse);
+    expect(asked, <String>[
+      'interrupt',
+      'cancel',
+      'releaseScreenOff',
+      'requestWake',
+      'requestScreenOff',
+    ]);
+  });
+
+  test('without a platform the time runs, and nothing has to be allowed',
+      () async {
+    ScreenRestPlatform.instance = TimedScreenRest();
+    expect(
+      '${await ScreenRest.support()}',
+      'RestSupport(screenOff: no, wake: no, exactWake: true)',
+    );
+    expect(await ScreenRest.requestWake(), isFalse);
+    expect(await ScreenRest.requestScreenOff(explanation: 'why'), isFalse);
+    await ScreenRest.releaseScreenOff();
+    final Future<RestEvent> event = ScreenRest.events.first;
+    await ScreenRest.rest(_rest, screenOffAfter: _off);
+    expect(await event, RestEvent.woke);
+  });
+
+  test('Flutter registers it, and every computer says what it can', () async {
+    for (final (void Function() register, Matcher type)
+        in <(void Function(), Matcher)>[
+      (MacosScreenRest.registerWith, isA<MacosScreenRest>()),
+      (LinuxScreenRest.registerWith, isA<LinuxScreenRest>()),
+      (WindowsScreenRest.registerWith, isA<WindowsScreenRest>()),
+      (IosScreenRest.registerWith, isA<IosScreenRest>()),
+    ]) {
+      register();
+      expect(ScreenRestPlatform.instance, type);
+    }
+    for (final ScreenRestPlatform p in <ScreenRestPlatform>[
+      MacosScreenRest(run: run, hold: hold),
+      WindowsScreenRest(power: _Power()),
+    ]) {
+      expect((await p.support()).screenOff, RestAbility.yes);
+    }
+  });
+
+  test('Linux: on again the way it went off', () async {
+    for (final (String desktop, String on) in <(String, String)>[
+      ('KDE', 'kscreen-doctor --dpms on'),
+      (
+        'GNOME',
+        'gdbus call --session --dest=org.gnome.ScreenSaver '
+            '--object-path=/org/gnome/ScreenSaver '
+            '--method=org.gnome.ScreenSaver.SetActive false'
+      ),
+      ('sway', 'swaymsg output * power on'),
+    ]) {
+      await LinuxScreenRest(run: run, hold: hold, environment: <String, String>{
+        'XDG_SESSION_TYPE': 'wayland',
+        'XDG_CURRENT_DESKTOP': desktop,
+      }).screenOn();
+      expect(ran.last, on);
+    }
+    ran.clear();
+    final LinuxScreenRest none =
+        LinuxScreenRest(run: run, hold: hold, environment: <String, String>{});
+    final Future<RestEvent> event = none.events.first;
+    await none.rest(_rest, _off);
+    expect(await event, RestEvent.woke, reason: 'the curtain still opens');
+    expect(ran, isEmpty);
+  });
+
+  test('a computer without the tool "which" is an honest no', () async {
+    final LinuxScreenRest l = LinuxScreenRest(
+      run: (String p, List<String> a) => throw ProcessException(p, a),
+      environment: <String, String>{'DISPLAY': ':0'},
+    );
+    expect((await l.support()).screenOff, RestAbility.no);
+  });
+
+  test('the clock is looked at again and again, and the wake is on time', () {
+    fakeAsync((FakeAsync time) {
+      final _Power power = _Power();
+      final WindowsScreenRest w = WindowsScreenRest(power: power);
+      final List<RestEvent> events = <RestEvent>[];
+      w.events.listen(events.add);
+      w.now = () => DateTime(2026).add(time.elapsed);
+      unawaited(w.rest(const Duration(minutes: 2), _off));
+      time.elapse(const Duration(seconds: 119));
+      expect(events, isEmpty);
+      time.elapse(const Duration(seconds: 2));
+      expect(events, <RestEvent>[RestEvent.woke]);
+      expect(power.calls, <String>['hold', 'off', 'on', 'release']);
+    });
+  });
+
+  test('the real calls: off, on, and the computer may sleep', testOn: 'windows',
+      () {
+    WindowsPower()
+      ..hold(true)
+      ..off()
+      ..on()
+      ..hold(false);
+  });
+
+  test('the real tools answer', testOn: 'mac-os || linux', () async {
+    // ignore: invalid_use_of_protected_member
+    final Future<bool> Function(String) has = LinuxScreenRest().has;
+    expect(await has('sh'), isTrue);
+    expect(await has('no-such-tool'), isFalse);
   });
 }

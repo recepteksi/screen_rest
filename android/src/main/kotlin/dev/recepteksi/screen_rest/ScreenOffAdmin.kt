@@ -40,15 +40,13 @@ open class ScreenOffAdmin : DeviceAdminReceiver() {
         /** Android's own page; false when there is nothing to allow or the firmware lacks it. */
         fun ask(a: Activity, explanation: String): Boolean {
             if (!available(a) || active(a)) return false
-            return try {
+            return attempt("the page for device administrators", false) {
                 a.startActivity(
                     Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                         .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component(a))
                         .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, explanation)
                 )
                 true
-            } catch (_: Exception) {
-                false
             }
         }
 
@@ -57,11 +55,8 @@ open class ScreenOffAdmin : DeviceAdminReceiver() {
         }
 
         fun screenOff(c: Context) {
-            try {
-                if (active(c)) manager(c)?.lockNow()
-            } catch (_: SecurityException) {
-                // Taken back this moment: the picture stays dark.
-            }
+            // Taken back this moment: the picture stays dark.
+            attempt("switching the screen off", Unit) { if (active(c)) manager(c)?.lockNow() }
         }
     }
 }
