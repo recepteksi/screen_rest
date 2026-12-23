@@ -2,7 +2,7 @@ name: screen_rest
 description: Let a TV, kiosk or wall board rest. Switches the screen really off for a while and back on at a set time, with a black curtain where a platform cannot.
 version: 0.1.0
 repository: https://github.com/recepteksi/screen_rest
-publish_to: none # not on pub.dev yet
+issue_tracker: https://github.com/recepteksi/screen_rest/issues
 topics:
   - screen
   - power

@@ -4,10 +4,8 @@ Let a TV, kiosk or wall board rest: the screen goes **really off** for a while, 
 comes back at a set time with your app in front. Less heat, less power, longer life.
 
 ## Install
-```yaml
-dependencies:
-  screen_rest:
-    git: https://github.com/recepteksi/screen_rest.git
+```sh
+flutter pub add screen_rest
 ```
 ```dart
 import 'package:screen_rest/screen_rest.dart';
@@ -87,9 +85,9 @@ The wake is an alarm clock where exact alarms are allowed, else an inexact alarm
 through, and always a timer too, for TVs that drop alarms. It survives a restart of the device.
 
 ## Tested
-The Android side by unit tests on Android 7, 9, 11, 14 and 15 (Robolectric), macOS and web by running the
-example. iOS builds; Windows and Linux are tested only with stand-ins for the system's commands, not
-yet on real machines.
+Android 7 to 17 on emulators (TV and TV-like): off and back on time, on Android 16 with a dark picture;
+and unit tests on Android 7, 9, 11, 14 and 15. macOS and web by running the example. iOS builds. Windows and
+Linux only with stand-ins for the system's commands, not yet on real machines.
 
 ## Example
 [`example/`](example) is a small app to run and copy from.
