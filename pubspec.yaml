@@ -1,0 +1,52 @@
+name: screen_rest
+description: Let a TV, kiosk or wall board rest. Switches the screen really off for a while and back on at a set time, with a black curtain where a platform cannot.
+version: 0.1.0
+repository: https://github.com/recepteksi/screen_rest
+publish_to: none # not on pub.dev yet
+topics:
+  - screen
+  - power
+  - kiosk
+  - signage
+  - android-tv
+
+environment:
+  sdk: ^3.6.0
+  flutter: '>=3.27.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+  plugin_platform_interface: ^2.1.8
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: dev.recepteksi.screen_rest
+        pluginClass: ScreenRestPlugin
+        dartPluginClass: AndroidScreenRest
+        dartFileName: src/android_screen_rest.dart
+      ios:
+        pluginClass: ScreenRestPlugin
+        dartPluginClass: IosScreenRest
+        dartFileName: src/ios_screen_rest.dart
+      linux:
+        dartPluginClass: LinuxScreenRest
+        dartFileName: src/linux_screen_rest.dart
+      macos:
+        dartPluginClass: MacosScreenRest
+        dartFileName: src/macos_screen_rest.dart
+      windows:
+        dartPluginClass: WindowsScreenRest
+        dartFileName: src/windows_screen_rest.dart
+      web:
+        pluginClass: WebScreenRest
+        fileName: src/web_screen_rest.dart

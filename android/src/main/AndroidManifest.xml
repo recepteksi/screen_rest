@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Android 14+: a wake lock may switch the screen on only with this. -->
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
+    <!-- Alarms do not survive a restart; the wake is set again. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- What needs a store's approval or the user's consent is left to the app: see README. -->
+    <application>
+        <receiver android:name=".WakeReceiver" android:exported="false" />
+        <receiver android:name=".RestoreReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
