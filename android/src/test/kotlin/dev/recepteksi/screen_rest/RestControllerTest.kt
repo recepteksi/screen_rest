@@ -1,5 +1,9 @@
 package dev.recepteksi.screen_rest
 
+import org.mockito.ArgumentMatchers.eq
+import org.mockito.ArgumentMatchers.anyLong
+import org.mockito.ArgumentMatchers.any
+import android.content.ContextWrapper
 import org.mockito.Mockito.`when`
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.times
@@ -38,7 +42,7 @@ import java.util.concurrent.TimeUnit
 
 /** Android 7 (oldest supported), 9, 11, 14 and 15, on the computer. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 28, 30, 34, 35, 36], application = Application::class)
+@Config(sdk = [24, 26, 27, 28, 29, 30, 31, 33, 34, 35, 36], application = Application::class)
 class RestControllerTest {
     private val app: Application get() = RuntimeEnvironment.getApplication()
     private val alarms get() = shadowOf(app.getSystemService(AlarmManager::class.java))
@@ -337,5 +341,73 @@ class RestControllerTest {
             RestController.bright(a)
             verify(a.keyguard, times(times)).requestDismissKeyguard(a, null)
         }
+    }
+
+    @Test
+    fun `a process that began during the rest brings the picture back too`() {
+        fun left(resting: Boolean) {
+            app.getSharedPreferences("screen_rest", Context.MODE_PRIVATE).edit().putBoolean("resting", resting).commit()
+            board.window.attributes = board.window.attributes.apply { screenBrightness = 0f }
+        }
+        left(resting = true)
+        RestController.awake(board)
+        assertEquals(-1f, board.window.attributes.screenBrightness)
+        left(resting = true)
+        RestController.cancel(app, board)
+        assertEquals(-1f, board.window.attributes.screenBrightness)
+        left(resting = false)
+        RestController.cancel(app, board)
+        assertEquals("not ours", 0f, board.window.attributes.screenBrightness)
+    }
+
+    @Test
+    fun `the app may be seen over a lock screen that the rest brings up`() {
+        rest()
+        if (android.os.Build.VERSION.SDK_INT >= 27) assertTrue(shadowOf(board).showWhenLocked)
+    }
+
+    @Test
+    fun `an alarm clock the system refuses is replaced by the inexact alarms`() {
+        val refusing = mock(AlarmManager::class.java)
+        `when`(refusing.setAlarmClock(any(), any())).thenThrow(SecurityException("no"))
+        if (android.os.Build.VERSION.SDK_INT >= 31) `when`(refusing.canScheduleExactAlarms()).thenReturn(true)
+        val c = object : ContextWrapper(app) {
+            override fun getApplicationContext() = this
+            override fun getSystemService(name: String): Any? =
+                if (name == ALARM_SERVICE) refusing else super.getSystemService(name)
+        }
+        val at = System.currentTimeMillis() + hour
+        app.getSharedPreferences("screen_rest", Context.MODE_PRIVATE).edit().putLong("wakeAt", at).commit()
+        RestController.restore(c)
+        verify(refusing).setWindow(eq(AlarmManager.RTC_WAKEUP), eq(at), anyLong(), any())
+        verify(refusing).setAndAllowWhileIdle(eq(AlarmManager.RTC_WAKEUP), eq(at), any())
+    }
+
+    @Test
+    fun `after a rest the window belongs to the app again`() {
+        app.getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(admin)
+        screensaver(true)
+        rest()
+        RestController.awake(board)
+        assertTrue("as before the rest", keepsOn())
+        board.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        board.window.attributes = board.window.attributes.apply { screenBrightness = 0.3f }
+        RestController.seen(board)
+        assertEquals(0.3f, board.window.attributes.screenBrightness)
+        RestController.bright(board) // a wake that comes later
+        assertFalse("the app let go of it meanwhile", keepsOn())
+        board.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        RestController.bright(board)
+        assertTrue("the app holds it now", keepsOn())
+    }
+
+    @Test
+    fun `a wake may switch the screen on, for a minute`() {
+        RestController.turnScreenOnFor(board, Intent().putExtra(Launcher.EXTRA_WAKE, true))
+        if (android.os.Build.VERSION.SDK_INT < 27) return
+        assertTrue(shadowOf(board).turnScreenOn)
+        assertTrue(shadowOf(board).showWhenLocked)
+        pass(61_000)
+        assertFalse("later starts of the app do not", shadowOf(board).turnScreenOn)
     }
 }

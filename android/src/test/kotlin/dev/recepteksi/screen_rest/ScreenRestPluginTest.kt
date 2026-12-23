@@ -40,7 +40,7 @@ import java.util.concurrent.TimeUnit
 
 /** The answers Dart gets, and what a rest does when the app comes and goes. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 28, 30, 34, 35, 36], application = Application::class)
+@Config(sdk = [24, 26, 27, 28, 29, 30, 31, 33, 34, 35, 36], application = Application::class)
 class ScreenRestPluginTest {
     private val app: Application get() = RuntimeEnvironment.getApplication()
     private val admins get() = shadowOf(app.getSystemService(DevicePolicyManager::class.java))
